@@ -1,0 +1,47 @@
+name: Issue Branch Reuse Proof
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  prove:
+    if: contains(github.event.comment.body, '@claude')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Run claude-code-action on issue comment
+        id: claude
+        uses: anthropics/claude-code-action@c5c315c8a1080dbacfe5cee8ce7817b6865689f0
+        with:
+          github_token: ${{ github.token }}
+          anthropic_api_key: dummy-nonempty-key
+          use_commit_signing: true
+          path_to_claude_code_executable: ${{ github.workspace }}/.github/scripts/fake-claude-issue-branch-reuse.mjs
+          show_full_output: true
+
+      - name: Dump branch proof
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/issue-branch-reuse-proof.txt" ]; then
+            cat "$RUNNER_TEMP/issue-branch-reuse-proof.txt"
+          fi
+
+      - name: Dump remote branch state
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch_name="$(awk -F= '/^BRANCH_NAME=/{print $2}' "$RUNNER_TEMP/issue-branch-reuse-proof.txt" | tail -n1)"
+          echo "BRANCH_FROM_PROOF=$branch_name"
+          if [ -n "$branch_name" ]; then
+            gh api repos/${{ github.repository }}/git/ref/heads/"$branch_name" || true
+            gh api repos/${{ github.repository }}/commits/"$branch_name" || true
+            gh api repos/${{ github.repository }}/contents?ref="$branch_name" || true
+          fi
